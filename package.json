@@ -13,6 +13,7 @@
     "watch": "mix watch",
     "prod": "mix --production",
     "lint:php": "composer install -q && php -d auto_prepend_file=phpcs-bootstrap.php vendor/bin/phpcs",
+    "test": "php scripts/form-pricing-check.php",
     "makepot": "wp i18n make-pot . languages/smartpay.pot --exclude=vendor,node_modules,public,temp,framework",
     "plugin-check": "wp plugin check .",
     "pre-release": "npm run build && npm run makepot && npm run plugin-check && npm run lint:php",

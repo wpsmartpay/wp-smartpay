@@ -5,8 +5,8 @@ defined('ABSPATH') || exit;
 
 use SmartPay\Http\Controllers\Rest\Admin\CouponController;
 use SmartPay\Models\Coupon as ModelsCoupon;
-use SmartPay\Models\Form;
 use SmartPay\Models\Product as ProductModel;
+use SmartPay\Modules\Payment\FormPricing;
 use WP_REST_Server;
 
 class Coupon
@@ -150,6 +150,53 @@ class Coupon
         <?php
     }
 
+    /**
+     * Find a coupon that can be used now.
+     *
+     * @param string $code Coupon code.
+     * @return ModelsCoupon|\WP_Error
+     */
+    public static function findUsable(string $code)
+    {
+        $coupon = '' !== $code ? ModelsCoupon::where('title', $code)->first() : null;
+        if (!$coupon || ModelsCoupon::DRAFT === $coupon->status) {
+            return new \WP_Error('smartpay_coupon_not_found', __('Coupon Not Found', 'smartpay'));
+        }
+
+        // The column is a timestamp ('Y-m-d H:i:s'). A bare date expires at the end of that day.
+        if (!empty($coupon->expiry_date)) {
+            $expiry_raw = (string) $coupon->expiry_date;
+            $expiry_ts  = strtotime(strlen($expiry_raw) <= 10 ? $expiry_raw . ' 23:59:59' : $expiry_raw);
+            if ($expiry_ts && $expiry_ts < time()) {
+                return new \WP_Error('smartpay_coupon_expired', __('Coupon has expired', 'smartpay'));
+            }
+        }
+
+        return $coupon;
+    }
+
+    /**
+     * Apply a coupon to a price.
+     *
+     * @param object $coupon Coupon model.
+     * @param float  $amount Price before the discount.
+     * @return array { off: float|string, price: float }
+     */
+    public static function discount($coupon, float $amount): array
+    {
+        $off = 0;
+        if ('fixed' === $coupon->discount_type) {
+            $off = $coupon->discount_amount;
+        } elseif ('percent' === $coupon->discount_type) {
+            $off = round($amount * (float) $coupon->discount_amount / 100, 2);
+        }
+
+        return [
+            'off'   => $off,
+            'price' => round(max($amount - (float) $off, 0), 2),
+        ];
+    }
+
     public function appliedCouponInForm()
     {
         $nonce = isset($_POST['_wpnonce']) ? sanitize_text_field(wp_unslash($_POST['_wpnonce'])) : '';
@@ -157,62 +204,33 @@ class Coupon
             wp_send_json_error(['message' => __('Invalid request', 'smartpay')]);
         }
 
-        $couponCode = isset($_POST['couponCode']) ? sanitize_text_field(wp_unslash($_POST['couponCode'])) : null;
-        $formId = isset($_POST['formId']) ? sanitize_text_field(wp_unslash($_POST['formId'])) : null;
-        $coupon = ModelsCoupon::where('title', $couponCode)->first();
-        if (!$coupon) {
-            wp_send_json_error(['message' => __('Coupon Not Found', 'smartpay')]);
+        $couponCode = isset($_POST['couponCode']) ? sanitize_text_field(wp_unslash($_POST['couponCode'])) : '';
+        $formId = isset($_POST['formId']) ? absint(wp_unslash($_POST['formId'])) : 0;
+        $coupon = self::findUsable($couponCode);
+        if (is_wp_error($coupon)) {
+            wp_send_json_error(['message' => $coupon->get_error_message()]);
         }
 
-        // Expiry check. The column is a timestamp ('Y-m-d H:i:s'), so the previous
-        // 'Y-m-d'-only format gate never matched and expired coupons were accepted.
-        // A bare date expires at the end of that day.
-        if (!empty($coupon->expiry_date)) {
-            $expiry_raw = (string) $coupon->expiry_date;
-            $expiry_ts  = strtotime(strlen($expiry_raw) <= 10 ? $expiry_raw . ' 23:59:59' : $expiry_raw);
-            if ($expiry_ts && $expiry_ts < time()) {
-                wp_send_json_error(['message' => __('Coupon has expired', 'smartpay')]);
-            }
-        }
+        // The same saved prices and coupon setting that checkout verifies against.
+        $pricing = FormPricing::load($formId);
 
-        $couponDiscountAmount = $coupon->discount_amount;
-        $couponDiscountType = $coupon->discount_type;
-
-        // Resolve the form's amounts. Legacy forms live in the Form table; native
-        // (block) forms store amounts in post meta. Fall back to meta so coupons
-        // work on both — otherwise couponData is empty and the frontend errors.
-        $form = Form::where('id', $formId)->first();
-        $formAmounts = $form ? $form->amounts : null;
-
-        if (empty($formAmounts)) {
-            $meta = get_post_meta((int) $formId, '_smartpay_amounts', true);
-            $formAmounts = is_string($meta) ? json_decode($meta, true) : (is_array($meta) ? $meta : []);
-        }
-
-        if (empty($formAmounts) || !is_array($formAmounts)) {
+        if (empty($pricing['tiers'])) {
             wp_send_json_error(['message' => __('No amounts found for this form', 'smartpay')]);
+        }
+
+        if (!$pricing['coupons']) {
+            wp_send_json_error(['message' => __('Coupon Not Found', 'smartpay')]);
         }
 
         $couponData = [];
 
-        foreach ($formAmounts as $singleAmount) {
-            $amount = (float) ($singleAmount['amount'] ?? 0);
+        foreach ($pricing['tiers'] as $singleAmount) {
+            $discount = self::discount($coupon, (float) ($singleAmount['amount'] ?? 0));
 
-            if ($couponDiscountType == 'fixed') {
-                $couponAmount   = $couponDiscountAmount;
-                $discountAmount = max($amount - $couponDiscountAmount, 0);
-            } elseif ($couponDiscountType == 'percent') {
-                $couponAmount   = ($amount * $couponDiscountAmount) / 100;
-                $discountAmount = max($amount - $couponAmount, 0);
-            } else {
-                $couponAmount   = 0;
-                $discountAmount = $amount;
-            }
-
-            $couponData['_form_amount_' . $singleAmount['key']] = [
-                'mainAmount'        => $singleAmount['amount'],
-                'discountAmount'    =>  $discountAmount,
-                'couponAmount'      =>  $couponAmount,
+            $couponData['_form_amount_' . ($singleAmount['key'] ?? '')] = [
+                'mainAmount'        => $singleAmount['amount'] ?? 0,
+                'discountAmount'    =>  $discount['price'],
+                'couponAmount'      =>  $discount['off'],
             ];
         }
 

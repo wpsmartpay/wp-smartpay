@@ -93,11 +93,17 @@ jQuery(($) => {
                 var selectedBillingPeriod = $(e.currentTarget).find(
                     'input[name="_form_billing_period"]'
                 )
-
-                var selectedAmountKey = $(e.currentTarget).find(
-                    'input[name="_form_amount_key"]'
-                )
             }
+
+            // The server checks the price of the card with this key. Not every
+            // card has a key input; the radio's id always holds the key.
+            const amountKey =
+                $(e.currentTarget).find('input[name="_form_amount_key"]').val() ||
+                (selectedAmount.attr('id') || '').replace('_form_amount_', '')
+            $(e.currentTarget)
+                .closest('form')
+                .find('input[name="smartpay_selected_amount_key"]')
+                .val(amountKey)
 
             // The hidden input (custom amount off) carries the card amount; the
             // visible custom box stays empty so it never shows a card's price.
@@ -119,11 +125,6 @@ jQuery(($) => {
                     .parents('.form-amounts')
                     .find('input[name="smartpay_form_billing_period"]')
                     .val(selectedBillingPeriod.val())
-
-                $(e.currentTarget)
-                    .closest('form')
-                    .find('input[name="smartpay_selected_amount_key"]')
-                    .val(selectedAmountKey.val())
             }
             // A card sets its own billing; the custom amount's period no longer applies.
             $(e.currentTarget)
@@ -369,6 +370,14 @@ jQuery(($) => {
                 let discountAmountContainer = $('.discount-amounts-container');
 
                 payment_form.addClass('coupon-applied')
+                // Posted at checkout so the server can verify the discount.
+                payment_form.data('smartpayCouponCode', response.data.couponCode)
+
+                // A visible custom box can still hold the first card's full price;
+                // empty it so the selected card's discounted amount is used.
+                if ('true' !== payment_form.find('[name="smartpay_is_custom_payment"]').val()) {
+                    payment_form.find('.form--custom-amount:not([type="hidden"])').val('')
+                }
 
                 // Each card carries its discounted amount, which submit falls back
                 // to while the visible custom box is empty.
@@ -377,7 +386,6 @@ jQuery(($) => {
                     .each(function () {
                         let $amount = $(this).find('input[name=_form_amount]')
                         let data = $couponData[$amount.attr('id')]
-                        // Legacy subscription cards repeat the key in their id, so they have no couponData entry.
                         if (data) {
                             $amount.val(data.discountAmount)
                         }
@@ -475,6 +483,7 @@ jQuery(($) => {
     /** Prepare payment data **/
     function getPaymentFormData($wrapper, index = '') {
         const data = $wrapper.find('form').serializeJSON()
+        const couponCode = $wrapper.find('form').data('smartpayCouponCode')
 
         return {
             smartpay_action: 'smartpay_process_payment',
@@ -494,6 +503,7 @@ jQuery(($) => {
             ...(SUBSCRIPTION === data.smartpay_form_billing_type && {
                 smartpay_form_billing_period: data.smartpay_form_billing_period,
             }),
+            ...(couponCode && { smartpay_coupon_code: couponCode }),
         }
     }
 
