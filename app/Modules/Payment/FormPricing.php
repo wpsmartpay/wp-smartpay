@@ -130,7 +130,7 @@ final class FormPricing {
 			}
 
 			// The block is what the visitor sees; the meta copy can be stale.
-			$block = smartpay_find_block_recursive( parse_blocks( $post->post_content ), 'smartpay-form/pricing' );
+			$block = self::pricing_block( (string) $post->post_content );
 			if ( null !== $block ) {
 				return array(
 					'tiers'   => self::block_tiers( $block ),
@@ -168,6 +168,51 @@ final class FormPricing {
 			'custom'  => ! empty( ( (array) $form->settings )['allowCustomAmount'] ),
 			'coupons' => $coupons,
 		);
+	}
+
+	/**
+	 * Find a form's Pricing block, also inside synced patterns.
+	 *
+	 * @param string $content Form post content.
+	 * @return array|null Parsed `smartpay-form/pricing` block, or null when there is none.
+	 */
+	public static function pricing_block( string $content ): ?array {
+		return self::find_pricing( parse_blocks( $content ), array() );
+	}
+
+	/**
+	 * Depth-first search for the Pricing block, following `core/block` references.
+	 *
+	 * An unpublished pattern counts too: it shows no prices, but a paid form
+	 * must not turn into a free one because its pattern was trashed.
+	 *
+	 * @param array $blocks Parsed blocks.
+	 * @param int[] $seen   Patterns being expanded, so a pattern can't loop into itself.
+	 * @return array|null
+	 */
+	private static function find_pricing( array $blocks, array $seen ): ?array {
+		foreach ( $blocks as $block ) {
+			$name = $block['blockName'] ?? '';
+			if ( 'smartpay-form/pricing' === $name ) {
+				return $block;
+			}
+
+			$inner = (array) ( $block['innerBlocks'] ?? array() );
+			$path  = $seen;
+			if ( 'core/block' === $name ) {
+				$ref     = absint( $block['attrs']['ref'] ?? 0 );
+				$pattern = $ref && ! in_array( $ref, $seen, true ) ? get_post( $ref ) : null;
+				$inner   = $pattern && 'wp_block' === $pattern->post_type ? parse_blocks( (string) $pattern->post_content ) : array();
+				$path[]  = $ref;
+			}
+
+			$found = self::find_pricing( $inner, $path );
+			if ( null !== $found ) {
+				return $found;
+			}
+		}
+
+		return null;
 	}
 
 	/**
@@ -277,7 +322,7 @@ final class FormPricing {
 	 * @param mixed $value Raw value.
 	 * @return float|null
 	 */
-	private static function money( $value ): ?float {
+	public static function money( $value ): ?float {
 		$amount = is_scalar( $value ) ? (float) $value : INF;
 
 		return is_finite( $amount ) ? round( $amount, 2 ) : null;
@@ -290,7 +335,7 @@ final class FormPricing {
 	 * @param float $b Second amount.
 	 * @return bool
 	 */
-	private static function same( float $a, float $b ): bool {
+	public static function same( float $a, float $b ): bool {
 		return abs( $a - $b ) < 0.005;
 	}
 

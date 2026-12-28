@@ -102,14 +102,18 @@ class Payment
 		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
         $data = sanitize_post($_POST['data']) ?? [];
 
-        // The browser's price is never trusted: a form payment must match the
-        // form's saved pricing before anything is created or charged.
-        if ( PaymentModel::FORM_PAYMENT === ( $data['smartpay_payment_type'] ?? '' ) ) {
+        // The browser's price is never trusted: it must match the saved form or
+        // product before anything is created or charged.
+        $payment_type = $data['smartpay_payment_type'] ?? '';
+        if ( PaymentModel::FORM_PAYMENT === $payment_type ) {
             $data = FormPricing::apply( $data );
-            if ( is_wp_error( $data ) ) {
-                echo '<p class="text-danger">' . esc_html( $data->get_error_message() ) . '</p>';
-                die();
-            }
+        } elseif ( PaymentModel::PRODUCT_PURCHASE === $payment_type ) {
+            $data = ProductPricing::apply( $data );
+        }
+
+        if ( is_wp_error( $data ) ) {
+            echo '<p class="text-danger">' . esc_html( $data->get_error_message() ) . '</p>';
+            die();
         }
 
         $payment_data = $this->_prepare_payment_data($data);
@@ -262,6 +266,7 @@ class Payment
                 $payment_default_data = [
                     'product_id'    => $product->id,
                     'product_price' => $product->price,
+                    // Already checked against the saved product by ProductPricing::apply().
                     'total_amount'  => $_data['smartpay_product_price'],
                     'billing_type'   => $_data['smartpay_product_billing_type'],
                 ];

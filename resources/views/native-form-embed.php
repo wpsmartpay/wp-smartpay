@@ -56,7 +56,17 @@ $chosen_gw = isset( $_REQUEST['gateway'] ) && smartpay_is_gateway_active( saniti
 
 $goal              = smartpay_get_form_goal( (int) $post_id );
 $has_payment_error = empty( $gateways );
-$default_amount    = reset( $amounts );
+
+// When a Pricing block is present (directly or in a synced pattern) it renders
+// its own amount cards inline, so the template skips its own amount section to
+// avoid duplicate cards. The block emits the same markup + field names, and its
+// options are the prices checkout verifies.
+$pricing_block     = \SmartPay\Modules\Payment\FormPricing::pricing_block( (string) $body );
+$has_pricing_block = null !== $pricing_block;
+if ( $has_pricing_block ) {
+	$amounts = \SmartPay\Modules\Payment\FormPricing::block_tiers( $pricing_block );
+}
+$default_amount = reset( $amounts );
 
 // Auto-inject the goal-progress block when the sidebar has "Show progress bar on
 // frontend" enabled but the block was never explicitly added to the form content
@@ -70,11 +80,6 @@ if (
 ) {
 	$body = '<!-- wp:smartpay-form/goal-progress /-->' . $body;
 }
-
-// When a Pricing block is present it renders its own amount cards inline (at the
-// block's position in the body), so the template skips its own amount section to
-// avoid duplicate cards. The block emits the same markup + field names.
-$has_pricing_block = has_block( 'smartpay-form/pricing', $post_id );
 
 // Submit Button block — the Pay Button child owns the button's appearance. All
 // children render nothing inline (save() returns null); we read the pay child's

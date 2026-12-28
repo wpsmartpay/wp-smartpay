@@ -139,9 +139,11 @@ add_action('smartpay_payment_paypal_receipt', function( $payment ) {
 Parameters:
 
 - `$prepared` (array) — Payment data array.
-- `$_data` (array) — Request data. For form payments the price, tier key, custom-amount flag, billing type and coupon code were already checked against the saved form (`app/Modules/Payment/FormPricing.php`).
+- `$_data` (array) — Request data. For form payments the price, tier key, custom-amount flag, billing type and coupon code were already checked against the saved form (`app/Modules/Payment/FormPricing.php`). For product purchases the price, billing type and coupon code were checked against the saved product or variation (`app/Modules/Payment/ProductPricing.php`).
 
 Form payments are rejected before this filter when the posted price does not match the saved tier (or its price after a valid coupon). A visitor's own amount is accepted only when the form allows custom amounts. Draft and other unpublished forms can be paid only by users allowed to preview them.
+
+Product purchases are rejected the same way when the posted price is not the saved sale price (or its price after a valid coupon). A product with variations can be bought only through one of its variations.
 
 ```php
 add_filter('smartpay_prepare_payment_data', function( $prepared, $_data ) {

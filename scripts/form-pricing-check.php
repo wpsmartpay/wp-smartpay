@@ -1,9 +1,9 @@
 <?php
 /**
- * Self-check for form payment prices. Dev only (scripts/ is in .distignore).
+ * Self-check for form and product prices. Dev only (scripts/ is in .distignore).
  *
  * Runs the real checkout code (Payment, NativeForm, FreePurchase, FormPricing,
- * Coupon) against small WordPress stand-ins, so it needs no site.
+ * ProductPricing, Coupon) against small WordPress stand-ins, so it needs no site.
  *
  * Run: npm test  (or: php scripts/form-pricing-check.php)
  *
@@ -45,8 +45,9 @@ namespace SmartPay\Models {
 	}
 
 	class Product {
+		public static $rows = array();
 		public static function where( $column, $value ) {
-			return new Query( null );
+			return new Query( self::$rows[ $value ] ?? null );
 		}
 	}
 
@@ -133,19 +134,13 @@ namespace {
 		return $GLOBALS['meta'][ $id ][ $key ] ?? '';
 	}
 	function parse_blocks( $content ) {
-		return $content; // The posts below hold parsed blocks already.
+		return json_decode( $content, true ); // The posts below hold parsed blocks as JSON.
 	}
-	function smartpay_find_block_recursive( array $blocks, string $name ): ?array {
-		foreach ( $blocks as $block ) {
-			if ( $name === ( $block['blockName'] ?? '' ) ) {
-				return $block;
-			}
-			$found = smartpay_find_block_recursive( $block['innerBlocks'] ?? array(), $name );
-			if ( $found ) {
-				return $found;
-			}
-		}
-		return null;
+	function smartpay_get_option( $key ) {
+		return 'coupon_settings_for_product' === $key && empty( $_POST['data']['test_coupons_off'] );
+	}
+	function smartpay_get_additional_payment_data( $data ) {
+		return $data;
 	}
 	function smartpay_is_pro_active() {
 		return true;
@@ -186,6 +181,7 @@ namespace {
 	$app = dirname( __DIR__ ) . '/app/Modules';
 	require $app . '/Coupon/Coupon.php';
 	require $app . '/Payment/FormPricing.php';
+	require $app . '/Payment/ProductPricing.php';
 	require $app . '/Payment/Payment.php';
 	require $app . '/NativeForm/NativeForm.php';
 	require $app . '/Gateway/Gateways/ManualPurchase/FreePurchase.php';
@@ -213,31 +209,53 @@ namespace {
 	$block  = fn( $options, $custom = false, $status = 'publish' ) => (object) array(
 		'post_type'    => 'smartpay_form',
 		'post_status'  => $status,
-		'post_content' => array(
+		'post_content' => json_encode(
 			array(
-				'blockName'   => 'core/group',
-				'innerBlocks' => array(
-					array(
-						'blockName'   => 'smartpay-form/pricing',
-						'attrs'       => $custom ? array( 'allowCustomAmount' => true ) : array(),
-						'innerBlocks' => array_map(
-							fn( $option ) => array(
-								'blockName' => 'smartpay-form/pricing-option',
-								'attrs'     => $option,
+				array(
+					'blockName'   => 'core/group',
+					'innerBlocks' => array(
+						array(
+							'blockName'   => 'smartpay-form/pricing',
+							'attrs'       => $custom ? array( 'allowCustomAmount' => true ) : array(),
+							'innerBlocks' => array_map(
+								fn( $option ) => array(
+									'blockName' => 'smartpay-form/pricing-option',
+									'attrs'     => $option,
+								),
+								$options
 							),
-							$options
 						),
 					),
 				),
-			),
+			)
 		),
 	);
 	$empty  = fn( $status ) => (object) array(
 		'post_type'    => 'smartpay_form',
 		'post_status'  => $status,
-		'post_content' => array(),
+		'post_content' => '[]',
 	);
 	$plain  = $empty( 'publish' );
+
+	// Synced patterns: a post that holds only a reference, and a pattern post.
+	$refers  = fn( $ref, $type = 'smartpay_form' ) => (object) array(
+		'post_type'    => $type,
+		'post_status'  => 'publish',
+		'post_content' => json_encode(
+			array(
+				array(
+					'blockName'   => 'core/block',
+					'attrs'       => array( 'ref' => $ref ),
+					'innerBlocks' => array(),
+				),
+			)
+		),
+	);
+	$pattern = function ( $post ) {
+		$post            = clone $post;
+		$post->post_type = 'wp_block';
+		return $post;
+	};
 
 	\SmartPay\Models\Form::$rows = array(
 		1 => $legacy( 1, false ),
@@ -257,6 +275,34 @@ namespace {
 		18 => $block( $tiers, false, 'draft' ),
 		19 => $block( $tiers, false, 'trash' ),
 		20 => $empty( 'auto-draft' ),
+		21 => $refers( 30 ),
+		22 => $refers( 31 ),
+		23 => $refers( 32 ),
+		24 => $refers( 33 ),
+		25 => $refers( 34 ),
+		30 => $pattern( $block( $tiers ) ),
+		31 => $pattern( $plain ),
+		32 => $pattern( $block( $tiers, false, 'trash' ) ),
+		33 => $refers( 33, 'wp_block' ), // Contains itself.
+		34 => $refers( 30, 'wp_block' ), // A pattern inside a pattern.
+	);
+
+	$product = fn( $price, $type = 'One Time', $variations = array() ) => (object) array(
+		'id'         => 1,
+		'price'      => $price,
+		'sale_price' => $price,
+		'extra'      => array(
+			'billing_type'   => $type,
+			'billing_period' => 'Monthly',
+		),
+		'variations' => $variations,
+	);
+
+	\SmartPay\Models\Product::$rows = array(
+		1 => $product( '100' ),
+		2 => $product( '0' ),
+		3 => $product( '20', 'Subscription' ),
+		4 => $product( '0', 'One Time', array( $product( '100' ) ) ),
 	);
 
 	$coupons_on = json_encode( array( 'enable_coupon' => true ) );
@@ -374,6 +420,47 @@ namespace {
 	$expect( 'missing form', 'REJECTED', $pay( 999, 'basic', '0' ) );
 	$expect( 'unknown payment type', 'REJECTED', $pay( 10, 'free', '0', array( 'smartpay_payment_type' => 'other' ) ) );
 	$expect( 'missing product', 'REJECTED', $pay( 10, 'free', '0', array( 'smartpay_payment_type' => 'product_purchase' ) ) );
+
+	// ── Pricing inside a synced pattern ─────────────────────────────────────
+
+	foreach ( array( 21, 25 ) as $form ) {
+		$expect( "form {$form}: pattern prices, free default", 'REJECTED', $pay( $form, 'default', '0' ) );
+		$expect( "form {$form}: pattern prices, amount 0", 'REJECTED', $pay( $form, 'basic', '0' ) );
+		$expect( "form {$form}: pattern prices, saved price", 'CHARGED 100 One Time', $pay( $form, 'basic', '100' ) );
+	}
+	$expect( 'pattern without prices is free', 'COMPLETED 0', $pay( 22, 'default', '0' ) );
+	$expect( 'trashed pattern does not make the form free', 'REJECTED', $pay( 23, 'default', '0' ) );
+	$expect( 'pattern that contains itself', 'COMPLETED 0', $pay( 24, 'default', '0' ) );
+
+	// ── Products ────────────────────────────────────────────────────────────
+
+	$buy = fn( $id, $price, $extra = array() ) => $pay(
+		0,
+		'',
+		'0',
+		array_merge(
+			array(
+				'smartpay_payment_type'         => 'product_purchase',
+				'smartpay_product_id'           => (string) $id,
+				'smartpay_product_price'        => (string) $price,
+				'smartpay_product_billing_type' => 'One Time',
+			),
+			$extra
+		)
+	);
+
+	$expect( 'product: saved price', 'CHARGED 100 One Time', $buy( 1, '100' ) );
+	$expect( 'product: amount 0.01', 'REJECTED', $buy( 1, '0.01' ) );
+	$expect( 'product: amount 0', 'REJECTED', $buy( 1, '0' ) );
+	$expect( 'product: negative amount', 'REJECTED', $buy( 1, '-5' ) );
+	$expect( 'product: free', 'COMPLETED 0', $buy( 2, '0' ) );
+	$expect( 'product: forged one-time billing', 'CHARGED 20 Subscription', $buy( 3, '20' ) );
+	$expect( 'product: parent instead of a variation', 'REJECTED', $buy( 4, '0' ) );
+	$expect( 'product: missing', 'REJECTED', $buy( 999, '0' ) );
+	$expect( 'product: coupon', 'CHARGED 90 One Time', $buy( 1, '90', $code( 'TEN' ) ) );
+	$expect( 'product: coupon with a lower amount', 'REJECTED', $buy( 1, '1', $code( 'TEN' ) ) );
+	$expect( 'product: expired coupon', 'REJECTED', $buy( 1, '90', $code( 'OLD' ) ) );
+	$expect( 'product: coupons off', 'REJECTED', $buy( 1, '90', $code( 'TEN' ) + array( 'test_coupons_off' => '1' ) ) );
 
 	// ── Unpublished forms ───────────────────────────────────────────────────
 

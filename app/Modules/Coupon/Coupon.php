@@ -315,53 +315,31 @@ class Coupon
 	        wp_send_json_error(['message' => __('Invalid request', 'smartpay')]);
         }
 
-        $productId = isset($_POST['productID']) ? sanitize_text_field(wp_unslash($_POST['productID'])) : null;
+        $productId = isset($_POST['productID']) ? absint(wp_unslash($_POST['productID'])) : 0;
 
         //get the product details from the database
         $originalProduct = ProductModel::where('id', $productId)->first();
+        if (!$originalProduct) {
+            wp_send_json_error(['message' => __('This product is not available.', 'smartpay')]);
+        }
 
-        $couponCode = isset($_POST['couponCode']) ? sanitize_text_field(wp_unslash($_POST['couponCode'])) : null;
-        $productPrice = isset($_POST['productPrice']) ? sanitize_text_field(wp_unslash($_POST['productPrice'])) : null;
-        $productPrice =  str_replace('$', '', $productPrice);
-        $coupon = ModelsCoupon::where('title', $couponCode)->first();
-        if (!$coupon) {
+        // The same setting, coupon check and discount that checkout verifies against.
+        if (!smartpay_get_option('coupon_settings_for_product')) {
             wp_send_json_error(['message' => __('Coupon Not Found', 'smartpay')]);
         }
 
-        // Expiry check. The column is a timestamp ('Y-m-d H:i:s'), so the previous
-        // 'Y-m-d'-only format gate never matched and expired coupons were accepted.
-        // A bare date expires at the end of that day.
-        if (!empty($coupon->expiry_date)) {
-            $expiry_raw = (string) $coupon->expiry_date;
-            $expiry_ts  = strtotime(strlen($expiry_raw) <= 10 ? $expiry_raw . ' 23:59:59' : $expiry_raw);
-            if ($expiry_ts && $expiry_ts < time()) {
-                wp_send_json_error(['message' => __('Coupon has expired', 'smartpay')]);
-            }
+        $couponCode = isset($_POST['couponCode']) ? sanitize_text_field(wp_unslash($_POST['couponCode'])) : '';
+        $coupon = self::findUsable($couponCode);
+        if (is_wp_error($coupon)) {
+            wp_send_json_error(['message' => $coupon->get_error_message()]);
         }
 
-        $couponDiscountAmount = $coupon->discount_amount;
-        $couponDiscountType = $coupon->discount_type;
-
-        //check if applied coupon once for this product
-
-        // if ($productPrice < $originalProduct->sale_price) {
-        //     wp_send_json_error(['message' => 'You have already availed this coupon code']);
-        //     wp_die();
-        // }
-        if ($couponDiscountType == 'fixed') {
-            $discountAmount = $originalProduct->sale_price - $couponDiscountAmount;
-            $discountAmount = $discountAmount > 0 ? $discountAmount : 0;
-            $couponAmount = $couponDiscountAmount;
-        } elseif ($couponDiscountType == 'percent') {
-            $discountAmount = $originalProduct->sale_price - ($originalProduct->sale_price * $couponDiscountAmount) / 100;
-            $discountAmount = $discountAmount > 0 ? $discountAmount : 0;
-            $couponAmount = ($originalProduct->sale_price * $couponDiscountAmount) / 100;
-        }
+        $discount = self::discount($coupon, (float) $originalProduct->sale_price);
 
         $couponData = [
             'mainAmount'        => $originalProduct->sale_price,
-            'discountAmount'    =>  $discountAmount,
-            'couponAmount'      =>  $couponAmount,
+            'discountAmount'    =>  $discount['price'],
+            'couponAmount'      =>  $discount['off'],
         ];
 
         $currency = smartpay_get_option('currency', 'USD');

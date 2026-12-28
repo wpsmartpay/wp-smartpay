@@ -62,14 +62,9 @@ class NativeForm {
 			return;
 		}
 
-		if ( ! has_block( 'smartpay-form/pricing', $post ) ) {
-			return; // No block — leave sidebar-managed amounts untouched.
-		}
-
-		$blocks  = parse_blocks( $post->post_content );
-		$pricing = $this->find_block( $blocks, 'smartpay-form/pricing' );
+		$pricing = FormPricing::pricing_block( (string) $post->post_content );
 		if ( null === $pricing ) {
-			return;
+			return; // No block — leave sidebar-managed amounts untouched.
 		}
 
 		// Options are the parent's child `smartpay-form/pricing-option` blocks.
@@ -207,28 +202,6 @@ class NativeForm {
 		if ( $autosave ) {
 			\wp_delete_post( $autosave->ID, true );
 		}
-	}
-
-	/**
-	 * Recursively locate the first block matching $name within a parsed tree.
-	 *
-	 * @param array  $blocks Parsed blocks (from parse_blocks()).
-	 * @param string $name   Block name to find.
-	 * @return array|null    The matching block array, or null.
-	 */
-	private function find_block( array $blocks, string $name ) {
-		foreach ( $blocks as $block ) {
-			if ( isset( $block['blockName'] ) && $name === $block['blockName'] ) {
-				return $block;
-			}
-			if ( ! empty( $block['innerBlocks'] ) ) {
-				$found = $this->find_block( $block['innerBlocks'], $name );
-				if ( null !== $found ) {
-					return $found;
-				}
-			}
-		}
-		return null;
 	}
 
 	/**
