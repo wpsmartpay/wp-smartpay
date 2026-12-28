@@ -141,7 +141,7 @@ Parameters:
 - `$prepared` (array) — Payment data array.
 - `$_data` (array) — Request data. For form payments the price, tier key, custom-amount flag, billing type and coupon code were already checked against the saved form (`app/Modules/Payment/FormPricing.php`).
 
-Form payments are rejected before this filter when the posted price does not match the saved tier (or its price after a valid coupon). A visitor's own amount is accepted only when the form allows custom amounts.
+Form payments are rejected before this filter when the posted price does not match the saved tier (or its price after a valid coupon). A visitor's own amount is accepted only when the form allows custom amounts. Draft and other unpublished forms can be paid only by users allowed to preview them.
 
 ```php
 add_filter('smartpay_prepare_payment_data', function( $prepared, $_data ) {

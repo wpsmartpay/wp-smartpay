@@ -26,6 +26,7 @@ namespace SmartPay\Models {
 	}
 
 	class Form {
+		const DRAFT = 'draft';
 		public static $rows = array();
 		public static function where( $column, $value ) {
 			return new Query( self::$rows[ $value ] ?? null );
@@ -120,6 +121,9 @@ namespace {
 	function wp_rand() {
 		return 1;
 	}
+	function current_user_can() {
+		return ! empty( $_POST['data']['test_is_admin'] );
+	}
 	function add_action() {}
 	function add_filter() {}
 	function get_post( $id ) {
@@ -199,14 +203,16 @@ namespace {
 	);
 	$tiers = array( $tier( 'basic', '100' ), $tier( 'second', '50' ), $tier( 'plan', '20', 'Subscription' ), $tier( 'free', '0' ) );
 
-	$legacy = fn( $id, $custom ) => (object) array(
+	$legacy = fn( $id, $custom, $status = 'publish' ) => (object) array(
 		'id'       => $id,
+		'status'   => $status,
 		'amounts'  => $tiers,
 		'settings' => array( 'allowCustomAmount' => $custom ),
 		'fields'   => array(),
 	);
-	$block  = fn( $options, $custom = false ) => (object) array(
+	$block  = fn( $options, $custom = false, $status = 'publish' ) => (object) array(
 		'post_type'    => 'smartpay_form',
+		'post_status'  => $status,
 		'post_content' => array(
 			array(
 				'blockName'   => 'core/group',
@@ -226,14 +232,17 @@ namespace {
 			),
 		),
 	);
-	$plain  = (object) array(
+	$empty  = fn( $status ) => (object) array(
 		'post_type'    => 'smartpay_form',
+		'post_status'  => $status,
 		'post_content' => array(),
 	);
+	$plain  = $empty( 'publish' );
 
 	\SmartPay\Models\Form::$rows = array(
 		1 => $legacy( 1, false ),
 		2 => $legacy( 2, true ),
+		3 => $legacy( 3, false, 'draft' ),
 	);
 
 	$posts = array(
@@ -245,6 +254,9 @@ namespace {
 		15 => $plain,
 		16 => $plain,
 		17 => $block( $tiers ),
+		18 => $block( $tiers, false, 'draft' ),
+		19 => $block( $tiers, false, 'trash' ),
+		20 => $empty( 'auto-draft' ),
 	);
 
 	$coupons_on = json_encode( array( 'enable_coupon' => true ) );
@@ -362,6 +374,17 @@ namespace {
 	$expect( 'missing form', 'REJECTED', $pay( 999, 'basic', '0' ) );
 	$expect( 'unknown payment type', 'REJECTED', $pay( 10, 'free', '0', array( 'smartpay_payment_type' => 'other' ) ) );
 	$expect( 'missing product', 'REJECTED', $pay( 10, 'free', '0', array( 'smartpay_payment_type' => 'product_purchase' ) ) );
+
+	// ── Unpublished forms ───────────────────────────────────────────────────
+
+	$admin = array( 'test_is_admin' => '1' );
+	foreach ( array( 3, 18, 19 ) as $form ) {
+		$expect( "form {$form}: unpublished, visitor pays", 'REJECTED', $pay( $form, 'basic', '100' ) );
+		$expect( "form {$form}: unpublished, visitor takes free tier", 'REJECTED', $pay( $form, 'free', '0' ) );
+	}
+	$expect( 'empty auto-draft is not free', 'REJECTED', $pay( 20, 'default', '0' ) );
+	$expect( 'legacy draft, admin test', 'CHARGED 100 One Time', $pay( 3, 'basic', '100', $admin ) );
+	$expect( 'native draft, admin test', 'CHARGED 100 One Time', $pay( 18, 'basic', '100', $admin ) );
 
 	// ── Coupons ─────────────────────────────────────────────────────────────
 

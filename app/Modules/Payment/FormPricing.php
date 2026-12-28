@@ -111,7 +111,7 @@ final class FormPricing {
 	 * Load a form's saved pricing. Native forms win over a legacy form with the same ID.
 	 *
 	 * @param int $form_id Form ID.
-	 * @return array|null { tiers: array[], custom: bool, coupons: bool }, or null when there is no such form.
+	 * @return array|null { tiers: array[], custom: bool, coupons: bool }, or null when the visitor can't use this form.
 	 */
 	public static function load( int $form_id ): ?array {
 		if ( $form_id <= 0 ) {
@@ -124,6 +124,11 @@ final class FormPricing {
 		$post     = get_post( $form_id );
 
 		if ( $post && 'smartpay_form' === $post->post_type ) {
+			// Unpublished forms can only be paid by people who may preview them.
+			if ( 'publish' !== $post->post_status && ! current_user_can( 'read_post', $form_id ) ) {
+				return null;
+			}
+
 			// The block is what the visitor sees; the meta copy can be stale.
 			$block = smartpay_find_block_recursive( parse_blocks( $post->post_content ), 'smartpay-form/pricing' );
 			if ( null !== $block ) {
@@ -154,7 +159,7 @@ final class FormPricing {
 		}
 
 		$form = Form::where( 'id', $form_id )->first();
-		if ( ! $form ) {
+		if ( ! $form || ( Form::DRAFT === $form->status && ! current_user_can( 'manage_options' ) ) ) {
 			return null;
 		}
 
