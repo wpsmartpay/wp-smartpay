@@ -6,6 +6,7 @@
 /public/vendor
 /storage/*.key
 /vendor
+/scripts/tests/vendor
 /temp
 /releases
 /dist
