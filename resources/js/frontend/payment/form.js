@@ -230,7 +230,19 @@ jQuery(($) => {
         }
     )
 
-        /** Send ajax request to process form payment **/
+    /**
+     * Show the server's answer. Its box covers the whole form with the text in
+     * the middle, so on a tall form an error is off-screen unless scrolled to.
+     */
+    function showPaymentResponse($wrapper, html) {
+        const $response = $wrapper.find('#payment-response').html(html).show()
+        const error = $response.find('.text-danger')[0]
+        if (error) {
+            error.scrollIntoView({ block: 'center' })
+        }
+    }
+
+    /** Send ajax request to process form payment **/
     $(document.body).on(
         'click',
         '.smartpay-form-shortcode button.smartpay-form-pay-now',
@@ -267,10 +279,7 @@ jQuery(($) => {
                         // JSON error response
                         if (response && typeof response === 'object' && response.success === false) {
                             const msg = (response.data && response.data.message) || 'Something went wrong. Please try again.'
-                            $parentWrapper
-                                .find('#payment-response')
-                                .html(`<p class="text-danger">${msg}</p>`)
-                                .show()
+                            showPaymentResponse($parentWrapper, `<p class="text-danger">${msg}</p>`)
                             setTimeout(() => {
                                 $(e.currentTarget).text(buttonText).attr('disabled', false)
                             }, 500)
@@ -279,17 +288,12 @@ jQuery(($) => {
 
                         // Legacy HTML response (other gateways echo HTML/scripts)
                         if (response) {
-                            $parentWrapper
-                                .find('#payment-response')
-                                .html(response)
-                                .show()
+                            showPaymentResponse($parentWrapper, response)
                         } else {
-                            $parentWrapper
-                                .find('#payment-response')
-                                .html(
-                                    `<p class="text-danger">Something wrong! Please try again later.</p>`
-                                )
-                                .show()
+                            showPaymentResponse(
+                                $parentWrapper,
+                                `<p class="text-danger">Something wrong! Please try again later.</p>`
+                            )
 
                             console.error('Something wrong!')
                         }
