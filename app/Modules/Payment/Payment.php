@@ -102,10 +102,13 @@ class Payment
 		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
         $data = sanitize_post($_POST['data']) ?? [];
 
-        // The browser's price is never trusted: it must match the saved form or
-        // product before anything is created or charged.
+        // The browser's price is never trusted: it must match the saved invoice,
+        // form or product before anything is created or charged.
         $payment_type = $data['smartpay_payment_type'] ?? '';
-        if ( PaymentModel::FORM_PAYMENT === $payment_type ) {
+        $invoice_data = InvoicePricing::apply( $data );
+        if ( null !== $invoice_data ) {
+            $data = $invoice_data;
+        } elseif ( PaymentModel::FORM_PAYMENT === $payment_type ) {
             $data = FormPricing::apply( $data );
         } elseif ( PaymentModel::PRODUCT_PURCHASE === $payment_type ) {
             $data = ProductPricing::apply( $data );
@@ -269,6 +272,7 @@ class Payment
                     // Already checked against the saved product by ProductPricing::apply().
                     'total_amount'  => $_data['smartpay_product_price'],
                     'billing_type'   => $_data['smartpay_product_billing_type'],
+                    'coupon_code'   => $_data['smartpay_coupon_code'] ?? '',
                 ];
 
 	            if ($_data['smartpay_product_billing_type'] == \SmartPay\Models\Payment::BILLING_TYPE_SUBSCRIPTION) {
@@ -298,7 +302,7 @@ class Payment
 
                 $payment_data = [
                     'form_id'           => $form->id,
-                    // Already checked against the saved form by FormPricing::apply().
+                    // Already checked by FormPricing::apply() or InvoicePricing::apply().
                     'total_amount'      => round( (float) ( $_data['smartpay_amount'] ?? 0 ), 2 ),
                     'billing_type'      => $_data['smartpay_form_billing_type'],
                     'is_custom_amount'  => $_data['smartpay_is_custom_amount'] ?? false,

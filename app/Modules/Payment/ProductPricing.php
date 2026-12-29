@@ -27,7 +27,7 @@ final class ProductPricing {
 	public static function apply( array $posted ) {
 		$product_id = $posted['smartpay_product_id'] ?? 0;
 		$product_id = is_scalar( $product_id ) ? absint( $product_id ) : 0;
-		$product    = $product_id ? Product::where( 'id', $product_id )->first() : null;
+		$product    = self::find( $product_id );
 		if ( ! $product ) {
 			return new \WP_Error( 'smartpay_product_not_found', __( 'This product is not available.', 'smartpay' ) );
 		}
@@ -65,5 +65,44 @@ final class ProductPricing {
 		}
 
 		return $posted;
+	}
+
+	/**
+	 * Find a product or variation the current user may buy.
+	 *
+	 * A draft, or a variation of a draft, can only be bought by an admin testing it.
+	 *
+	 * @param int $product_id Product or variation ID.
+	 * @return Product|null
+	 */
+	public static function find( int $product_id ) {
+		$product = $product_id > 0 ? Product::where( 'id', $product_id )->first() : null;
+		if ( ! $product || current_user_can( 'manage_options' ) ) {
+			return $product ? $product : null;
+		}
+
+		$parent_id = (int) $product->parent_id;
+		$parent    = $parent_id ? Product::where( 'id', $parent_id )->first() : null;
+
+		return $product->isPurchasable() && ( ! $parent || $parent->isPurchasable() ) ? $product : null;
+	}
+
+	/**
+	 * Whether a prepared product payment is really free: the saved price is 0,
+	 * or a verified coupon brings it to 0.
+	 *
+	 * @param array $payment_data The payment's `payment_data`.
+	 * @return bool
+	 */
+	public static function is_free( array $payment_data ): bool {
+		return ! is_wp_error(
+			self::apply(
+				array(
+					'smartpay_product_id'    => $payment_data['product_id'] ?? 0,
+					'smartpay_product_price' => 0,
+					'smartpay_coupon_code'   => $payment_data['coupon_code'] ?? '',
+				)
+			)
+		);
 	}
 }

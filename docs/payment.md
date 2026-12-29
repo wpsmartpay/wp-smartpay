@@ -143,7 +143,9 @@ Parameters:
 
 Form payments are rejected before this filter when the posted price does not match the saved tier (or its price after a valid coupon). A visitor's own amount is accepted only when the form allows custom amounts. Draft and other unpublished forms can be paid only by users allowed to preview them.
 
-Product purchases are rejected the same way when the posted price is not the saved sale price (or its price after a valid coupon). A product with variations can be bought only through one of its variations.
+Product purchases are rejected the same way when the posted price is not the saved sale price (or its price after a valid coupon). A product with variations can be bought only through one of its variations. Draft products can be bought only by admins.
+
+Invoice payments are checked against the invoice instead of the form's prices. See `smartpay_checkout_invoice`.
 
 ```php
 add_filter('smartpay_prepare_payment_data', function( $prepared, $_data ) {
@@ -152,6 +154,34 @@ add_filter('smartpay_prepare_payment_data', function( $prepared, $_data ) {
 }, 10, 2);
 ```
 
+
+## smartpay_checkout_invoice
+
+- Type: Filter
+- Fires: On every checkout request, before anything is created or charged.
+- File: `app/Modules/Payment/InvoicePricing.php`
+
+Parameters:
+
+- `$invoice` (array|WP_Error|null) — `null` by default. Return `amount` (and `billing_type`, `billing_period` for a recurring invoice), or a `WP_Error` when the invoice can't be paid (already paid, cancelled, another form).
+- `$token` (string) — Posted invoice token, or an empty string.
+- `$posted` (array) — Posted payment data. Not verified yet.
+
+The invoice page must print `<input type="hidden" name="smartpay_invoice_token">` inside the form's `.smartpay-payment` wrapper; checkout posts it. The posted amount must equal the invoice amount. A token that no callback recognises is rejected.
+
+Attach an invoice to a payment only through this token, or a cheaper payment could mark it paid.
+
+```php
+add_filter('smartpay_checkout_invoice', function( $invoice, $token, $posted ) {
+    if ( '' === $token ) {
+        return $invoice;
+    }
+    $row = my_find_unpaid_invoice( $token );
+    return $row
+        ? array( 'amount' => $row->amount )
+        : new WP_Error( 'invoice_unavailable', 'This invoice is not available.' );
+}, 10, 3);
+```
 
 ## smartpay_payment_extra_data
 

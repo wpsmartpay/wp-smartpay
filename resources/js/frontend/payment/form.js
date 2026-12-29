@@ -488,6 +488,10 @@ jQuery(($) => {
     function getPaymentFormData($wrapper, index = '') {
         const data = $wrapper.find('form').serializeJSON()
         const couponCode = $wrapper.find('form').data('smartpayCouponCode')
+        // Printed on invoice pages; the server charges what this invoice says.
+        const invoiceToken = $wrapper
+            .find('input[name="smartpay_invoice_token"]')
+            .val()
 
         return {
             smartpay_action: 'smartpay_process_payment',
@@ -508,6 +512,7 @@ jQuery(($) => {
                 smartpay_form_billing_period: data.smartpay_form_billing_period,
             }),
             ...(couponCode && { smartpay_coupon_code: couponCode }),
+            ...(invoiceToken && { smartpay_invoice_token: invoiceToken }),
         }
     }
 

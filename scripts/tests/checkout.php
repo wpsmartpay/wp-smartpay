@@ -3,7 +3,7 @@
  * Runs one checkout request for CheckoutPriceTest and prints the result.
  *
  * Uses the real checkout code (Payment, NativeForm, FreePurchase, FormPricing,
- * ProductPricing, Coupon) with small WordPress stand-ins, so it needs no site.
+ * ProductPricing, InvoicePricing, Coupon) with small WordPress stand-ins, so it needs no site.
  * It is its own process because checkout ends with die().
  *
  * Usage: php checkout.php '<posted data as JSON>'
@@ -47,6 +47,12 @@ namespace SmartPay\Models {
 
 	class Product {
 		public static $rows = array();
+		public function __construct( public $id, public $sale_price, public $extra, public $variations, public $status, public $parent_id, public $price = 0 ) {
+			$this->price = $sale_price;
+		}
+		public function isPurchasable() {
+			return 'publish' === $this->status;
+		}
 		public static function where( $column, $value ) {
 			return new Query( self::$rows[ $value ] ?? null );
 		}
@@ -164,6 +170,19 @@ namespace {
 		exit;
 	}
 	function apply_filters( $hook, $value, ...$args ) {
+		if ( 'smartpay_checkout_invoice' === $hook ) {
+			// Stands in for the add-on that owns invoices.
+			$invoices = array(
+				'INV250'  => array( 'amount' => '250.00' ),
+				'INVPLAN' => array(
+					'amount'       => 30,
+					'billing_type' => 'Subscription',
+				),
+				'INVZERO' => array( 'amount' => 0 ),
+				'INVPAID' => new WP_Error( 'paid', 'This invoice is already paid.' ),
+			);
+			return $invoices[ $args[0] ] ?? $value;
+		}
 		if ( 'smartpay_prepare_payment_data' === $hook ) {
 			$native = new \SmartPay\Modules\NativeForm\NativeForm( null );
 			$value  = $native->fix_cpt_form_payment_data( $value, $args[0] );
@@ -183,6 +202,7 @@ namespace {
 	require $app . '/Coupon/Coupon.php';
 	require $app . '/Payment/FormPricing.php';
 	require $app . '/Payment/ProductPricing.php';
+	require $app . '/Payment/InvoicePricing.php';
 	require $app . '/Payment/Payment.php';
 	require $app . '/NativeForm/NativeForm.php';
 	require $app . '/Gateway/Gateways/ManualPurchase/FreePurchase.php';
@@ -288,22 +308,31 @@ namespace {
 		34 => $refers( 30, 'wp_block' ), // A pattern inside a pattern.
 	);
 
-	$product = fn( $price, $type = 'One Time', $variations = array() ) => (object) array(
-		'id'         => 1,
-		'price'      => $price,
-		'sale_price' => $price,
-		'extra'      => array(
+	$product = fn( $id, $price, $type = 'One Time', $status = 'publish', $parent_id = 0, $variations = array() ) => new \SmartPay\Models\Product(
+		$id,
+		$price,
+		array(
 			'billing_type'   => $type,
 			'billing_period' => 'Monthly',
 		),
-		'variations' => $variations,
+		$variations,
+		$status,
+		$parent_id
 	);
 
+	$variation       = $product( 5, '100', 'One Time', 'publish', 4 );
+	$draft_variation = $product( 8, '100', 'One Time', 'publish', 7 );
+
 	\SmartPay\Models\Product::$rows = array(
-		1 => $product( '100' ),
-		2 => $product( '0' ),
-		3 => $product( '20', 'Subscription' ),
-		4 => $product( '0', 'One Time', array( $product( '100' ) ) ),
+		1 => $product( 1, '100' ),
+		2 => $product( 2, '0' ),
+		3 => $product( 3, '20', 'Subscription' ),
+		4 => $product( 4, '0', 'One Time', 'publish', 0, array( $variation ) ),
+		5 => $variation,
+		6 => $product( 6, '100', 'One Time', 'draft' ),
+		7 => $product( 7, '0', 'One Time', 'draft', 0, array( $draft_variation ) ),
+		8 => $draft_variation, // Published, but its parent is a draft.
+		9 => $product( 9, '0', 'One Time', 'draft' ),
 	);
 
 	$coupons_on = json_encode( array( 'enable_coupon' => true ) );

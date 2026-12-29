@@ -4,8 +4,8 @@ namespace SmartPay\Modules\Gateway\Gateways\ManualPurchase;
 
 use SmartPay\Foundation\PaymentGateway;
 use SmartPay\Models\Payment;
-use SmartPay\Models\Product;
 use SmartPay\Modules\Payment\FormPricing;
+use SmartPay\Modules\Payment\ProductPricing;
 
 
 defined('ABSPATH') || exit;
@@ -47,10 +47,9 @@ final class FreePurchase extends PaymentGateway
     {
         global $smartpay_options;
 
-        // For product purchases verify the product price is genuinely 0.
+        // For product purchases verify the price is genuinely 0, or a valid coupon makes it 0.
         if ( Payment::PRODUCT_PURCHASE === $payment_data['payment_type'] ) {
-            $product = Product::where('id', $payment_data['payment_data']['product_id'] ?? 0)->first();
-            if ( ! $product || floatval( $product->sale_price ) != 0 ) {
+            if ( ! ProductPricing::is_free( (array) ( $payment_data['payment_data'] ?? [] ) ) ) {
                 smartpay_debug_log( __( 'WPSmartPay-FreePurchase: product not found or price is not zero.', 'smartpay' ) );
                 die( 'Free gateway is only allowed for zero-price products.' );
             }

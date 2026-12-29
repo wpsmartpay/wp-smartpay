@@ -5,8 +5,8 @@ defined('ABSPATH') || exit;
 
 use SmartPay\Http\Controllers\Rest\Admin\CouponController;
 use SmartPay\Models\Coupon as ModelsCoupon;
-use SmartPay\Models\Product as ProductModel;
 use SmartPay\Modules\Payment\FormPricing;
+use SmartPay\Modules\Payment\ProductPricing;
 use WP_REST_Server;
 
 class Coupon
@@ -318,7 +318,7 @@ class Coupon
         $productId = isset($_POST['productID']) ? absint(wp_unslash($_POST['productID'])) : 0;
 
         //get the product details from the database
-        $originalProduct = ProductModel::where('id', $productId)->first();
+        $originalProduct = ProductPricing::find($productId);
         if (!$originalProduct) {
             wp_send_json_error(['message' => __('This product is not available.', 'smartpay')]);
         }

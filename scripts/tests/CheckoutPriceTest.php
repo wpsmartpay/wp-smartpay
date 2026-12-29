@@ -193,6 +193,37 @@ final class CheckoutPriceTest extends TestCase {
 		yield 'coupon with a lower amount' => array( self::REJECTED, self::buy( 1, '1', self::coupon( 'TEN' ) ) );
 		yield 'expired coupon' => array( self::REJECTED, self::buy( 1, '90', self::coupon( 'OLD' ) ) );
 		yield 'coupons off' => array( self::REJECTED, self::buy( 1, '90', self::coupon( 'TEN' ) + array( 'test_coupons_off' => '1' ) ) );
+		yield '100% coupon' => array( 'COMPLETED 0', self::buy( 1, '0', self::coupon( 'ALL' ) ) );
+		yield '100% coupon, coupons off' => array( self::REJECTED, self::buy( 1, '0', self::coupon( 'ALL' ) + array( 'test_coupons_off' => '1' ) ) );
+		yield 'amount 0 with a 10% coupon' => array( self::REJECTED, self::buy( 1, '0', self::coupon( 'TEN' ) ) );
+		yield 'variation' => array( 'CHARGED 100 One Time', self::buy( 5, '100' ) );
+		yield 'draft' => array( self::REJECTED, self::buy( 6, '100' ) );
+		yield 'variation of a draft' => array( self::REJECTED, self::buy( 8, '100' ) );
+		yield 'free draft' => array( self::REJECTED, self::buy( 9, '0' ) );
+		yield 'draft, admin test' => array( 'CHARGED 100 One Time', self::buy( 6, '100', array( 'test_is_admin' => '1' ) ) );
+	}
+
+	#[DataProvider( 'invoices' )]
+	public function test_invoice( string $expected, array $request ): void {
+		$this->assert_checkout( $expected, $request );
+	}
+
+	public static function invoices(): iterable {
+		foreach ( array_merge( self::FIXED_FORMS, self::CUSTOM_FORMS ) as $form ) {
+			yield "form {$form}: invoice amount" => array( 'CHARGED 250 One Time', self::pay( $form, 'basic', '250', self::invoice( 'INV250' ) ) );
+			yield "form {$form}: cheaper tier" => array( self::REJECTED, self::pay( $form, 'second', '50', self::invoice( 'INV250' ) ) );
+			yield "form {$form}: free tier" => array( self::REJECTED, self::pay( $form, 'free', '0', self::invoice( 'INV250' ) ) );
+			yield "form {$form}: custom amount" => array( self::REJECTED, self::pay( $form, '', '1', self::invoice( 'INV250' ) + self::CUSTOM ) );
+			yield "form {$form}: free gateway" => array( self::REJECTED, self::pay( $form, 'free', '250', self::invoice( 'INV250' ) + array( 'smartpay_gateway' => 'free' ) ) );
+		}
+		yield 'invoice amount without a token' => array( self::REJECTED, self::pay( 10, 'basic', '250' ) );
+		yield 'unknown token' => array( self::REJECTED, self::pay( 10, 'basic', '100', self::invoice( 'NOPE' ) ) );
+		yield 'already paid' => array( self::REJECTED, self::pay( 10, 'basic', '250', self::invoice( 'INVPAID' ) ) );
+		yield 'zero invoice' => array( self::REJECTED, self::pay( 10, 'free', '0', self::invoice( 'INVZERO' ) ) );
+		yield '100% coupon' => array( self::REJECTED, self::pay( 10, 'basic', '0', self::invoice( 'INV250' ) + self::coupon( 'ALL' ) ) );
+		yield 'recurring' => array( 'CHARGED 30 Subscription', self::pay( 10, 'basic', '30', self::invoice( 'INVPLAN' ) ) );
+		yield 'token on a free product' => array( self::REJECTED, self::buy( 2, '0', self::invoice( 'INV250' ) ) );
+		yield 'missing form' => array( self::REJECTED, self::pay( 999, 'basic', '250', self::invoice( 'INV250' ) ) );
 	}
 
 	/** Posted data for a form payment. */
@@ -234,6 +265,10 @@ final class CheckoutPriceTest extends TestCase {
 
 	private static function coupon( string $code ): array {
 		return array( 'smartpay_coupon_code' => $code );
+	}
+
+	private static function invoice( string $token ): array {
+		return array( 'smartpay_invoice_token' => $token );
 	}
 
 	/** Send one request through the real checkout code and check the outcome. */
