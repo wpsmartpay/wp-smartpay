@@ -102,25 +102,25 @@ class Payment
 		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
         $data = sanitize_post($_POST['data']) ?? [];
 
-        // Invoice tokens are accepted only inside `data`, where they are checked below.
-        unset( $_POST['smartpay_invoice_token'] );
+		// Invoice tokens are accepted only inside `data`, where they are checked below.
+		unset( $_POST['smartpay_invoice_token'] );
 
-        // The browser's price is never trusted: it must match the saved invoice,
-        // form or product before anything is created or charged.
-        $payment_type = $data['smartpay_payment_type'] ?? '';
-        $invoice_data = InvoicePricing::apply( $data );
-        if ( null !== $invoice_data ) {
-            $data = $invoice_data;
-        } elseif ( PaymentModel::FORM_PAYMENT === $payment_type ) {
-            $data = FormPricing::apply( $data );
-        } elseif ( PaymentModel::PRODUCT_PURCHASE === $payment_type ) {
-            $data = ProductPricing::apply( $data );
-        }
+		// The browser's price is never trusted: it must match the saved invoice,
+		// form or product before anything is created or charged.
+		$payment_type = $data['smartpay_payment_type'] ?? '';
+		$invoice_data = InvoicePricing::apply( $data );
+		if ( null !== $invoice_data ) {
+			$data = $invoice_data;
+		} elseif ( PaymentModel::FORM_PAYMENT === $payment_type ) {
+			$data = FormPricing::apply( $data );
+		} elseif ( PaymentModel::PRODUCT_PURCHASE === $payment_type ) {
+			$data = ProductPricing::apply( $data );
+		}
 
-        if ( is_wp_error( $data ) ) {
-            echo '<p class="text-danger">' . esc_html( $data->get_error_message() ) . '</p>';
-            die();
-        }
+		if ( is_wp_error( $data ) ) {
+			echo '<p class="text-danger">' . esc_html( $data->get_error_message() ) . '</p>';
+			die();
+		}
 
         $payment_data = $this->_prepare_payment_data($data);
 
