@@ -184,6 +184,10 @@ namespace {
 			return $invoices[ $args[0] ] ?? $value;
 		}
 		if ( 'smartpay_prepare_payment_data' === $hook ) {
+			// An add-on must not see a token that checkout did not check.
+			if ( isset( $_POST['smartpay_invoice_token'] ) ) {
+				echo 'UNCHECKED TOKEN ';
+			}
 			$native = new \SmartPay\Modules\NativeForm\NativeForm( null );
 			$value  = $native->fix_cpt_form_payment_data( $value, $args[0] );
 			$value  = $native->guard_custom_billing( $value, $args[0] );
@@ -365,6 +369,11 @@ namespace {
 	// ── The request ─────────────────────────────────────────────────────────
 
 	$_POST['data'] = json_decode( $argv[1], true );
+
+	// A token posted outside `data`.
+	if ( isset( $_POST['data']['test_outer_token'] ) ) {
+		$_POST['smartpay_invoice_token'] = $_POST['data']['test_outer_token'];
+	}
 
 	// Call the free gateway directly, as if the checkout check was skipped.
 	if ( isset( $_POST['data']['test_free_gateway'] ) ) {

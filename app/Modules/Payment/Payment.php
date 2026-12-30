@@ -102,6 +102,9 @@ class Payment
 		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
         $data = sanitize_post($_POST['data']) ?? [];
 
+        // Invoice tokens are accepted only inside `data`, where they are checked below.
+        unset( $_POST['smartpay_invoice_token'] );
+
         // The browser's price is never trusted: it must match the saved invoice,
         // form or product before anything is created or charged.
         $payment_type = $data['smartpay_payment_type'] ?? '';

@@ -216,6 +216,14 @@ final class CheckoutPriceTest extends TestCase {
 			yield "form {$form}: custom amount" => array( self::REJECTED, self::pay( $form, '', '1', self::invoice( 'INV250' ) + self::CUSTOM ) );
 			yield "form {$form}: free gateway" => array( self::REJECTED, self::pay( $form, 'free', '250', self::invoice( 'INV250' ) + array( 'smartpay_gateway' => 'free' ) ) );
 		}
+		foreach ( array( '0', '0.01', '249.99' ) as $amount ) {
+			yield "amount {$amount}" => array( self::REJECTED, self::pay( 10, 'basic', $amount, self::invoice( 'INV250' ) ) );
+		}
+		// The payment goes through as a normal one; the token is dropped.
+		$outer = array( 'test_outer_token' => 'INV250' );
+		yield 'token outside data, free tier' => array( 'COMPLETED 0', self::pay( 10, 'free', '0', $outer ) );
+		yield 'token outside data, paid tier' => array( 'CHARGED 50 One Time', self::pay( 10, 'second', '50', $outer ) );
+		yield 'token outside data, free product' => array( 'COMPLETED 0', self::buy( 2, '0', $outer ) );
 		yield 'invoice amount without a token' => array( self::REJECTED, self::pay( 10, 'basic', '250' ) );
 		yield 'unknown token' => array( self::REJECTED, self::pay( 10, 'basic', '100', self::invoice( 'NOPE' ) ) );
 		yield 'already paid' => array( self::REJECTED, self::pay( 10, 'basic', '250', self::invoice( 'INVPAID' ) ) );
