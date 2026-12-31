@@ -1,0 +1,9 @@
+{
+    "description": "Test tools only. Kept apart from the plugin's own vendor/ so they can never ship.",
+    "require-dev": {
+        "phpunit/phpunit": "^10.5"
+    },
+    "config": {
+        "lock": false
+    }
+}

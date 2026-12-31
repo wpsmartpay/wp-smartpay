@@ -365,6 +365,11 @@ jQuery(($) => {
                     .find('input[name="smartpay_product_billing_period"]')
                     .val()
             }
+            // Lets the server verify the discounted price.
+            const couponCode = $wrapper.data('smartpayCouponCode')
+            if (couponCode) {
+                data.smartpay_coupon_code = couponCode
+            }
         } else {
             data.smartpay_form_id =
                 $wrapper.find('input[name="smartpay_form_id"]').val() || null
@@ -503,14 +508,9 @@ jQuery(($) => {
 
     $('.smartpay-product-coupon-form').on('submit', function (e) {
         let $couponCode = $(this).find('input[name=coupon_code]').val()
-        let $productID = $(this)
-            .parents('.smartpay-product-shortcode')
-            .find('input[name=smartpay_product_id]')
-            .val()
-        let $productPrice = $(this)
-            .parents('.smartpay-product-shortcode')
-            .find('input[name=smartpay_product_price]')
-            .val()
+        // Only this product: another one on the page keeps its own price.
+        const $product = $(this).closest('.smartpay-payment')
+        let $productID = $product.find('input[name=smartpay_product_id]').val()
         let $nonce = $(this).find('input[name=_wpnonce]').val()
         $.ajax({
             method: 'POST',
@@ -519,7 +519,6 @@ jQuery(($) => {
                 action: 'smartpay_product_coupon',
                 couponCode: $couponCode,
                 productID: $productID,
-                productPrice: $productPrice,
                 _wpnonce: $nonce,
             },
         }).done(function (response) {
@@ -553,7 +552,8 @@ jQuery(($) => {
                     .find('.total-amount-value')
                     .html(`${$currency}${$couponData.discountAmount}`)
 
-                $('.smartpay-product-shortcode')
+                $product.data('smartpayCouponCode', response.data.couponCode)
+                $product
                     .find('input[name=smartpay_product_price]')
                     .val(`${$couponData.discountAmount}`)
 

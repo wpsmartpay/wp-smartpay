@@ -100,22 +100,33 @@ class Payment
         }
 
 		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
-        $payment_data = $this->_prepare_payment_data(sanitize_post($_POST['data']) ?? []);
+        $data = sanitize_post($_POST['data']) ?? [];
+
+		// Checkout reads only `data`.
+		unset( $_POST['smartpay_invoice_token'] );
+
+		// The browser's price is never trusted: it must match the saved invoice,
+		// form or product before anything is created or charged.
+		$payment_type = $data['smartpay_payment_type'] ?? '';
+		$invoice_data = InvoicePricing::apply( $data );
+		if ( null !== $invoice_data ) {
+			$data = $invoice_data;
+		} elseif ( PaymentModel::FORM_PAYMENT === $payment_type ) {
+			$data = FormPricing::apply( $data );
+		} elseif ( PaymentModel::PRODUCT_PURCHASE === $payment_type ) {
+			$data = ProductPricing::apply( $data );
+		}
+
+		if ( is_wp_error( $data ) ) {
+			echo '<p class="text-danger">' . esc_html( $data->get_error_message() ) . '</p>';
+			die();
+		}
+
+        $payment_data = $this->_prepare_payment_data($data);
 
         if (!$payment_data || !is_array($payment_data)) {
             echo '<p class="text-danger">Payment data invalid!</p>';
             die();
-        }
-
-        // A 0 amount is routed to the free gateway below, so a custom amount
-        // must be positive here; no amount may be negative.
-        if ( 'form_payment' === ( $payment_data['payment_type'] ?? '' ) ) {
-            $amount    = (float) ( $payment_data['amount'] ?? 0 );
-            $is_custom = filter_var( $payment_data['payment_data']['is_custom_amount'] ?? false, FILTER_VALIDATE_BOOLEAN );
-            if ( $amount < 0 || ( $is_custom && $amount <= 0 ) ) {
-                echo '<p class="text-danger">' . esc_html__( 'Please enter an amount greater than 0.', 'smartpay' ) . '</p>';
-                die();
-            }
         }
 
                 // Set session payment data
@@ -261,8 +272,10 @@ class Payment
                 $payment_default_data = [
                     'product_id'    => $product->id,
                     'product_price' => $product->price,
+                    // Already checked against the saved product by ProductPricing::apply().
                     'total_amount'  => $_data['smartpay_product_price'],
                     'billing_type'   => $_data['smartpay_product_billing_type'],
+                    'coupon_code'   => $_data['smartpay_coupon_code'] ?? '',
                 ];
 
 	            if ($_data['smartpay_product_billing_type'] == \SmartPay\Models\Payment::BILLING_TYPE_SUBSCRIPTION) {
@@ -292,10 +305,12 @@ class Payment
 
                 $payment_data = [
                     'form_id'           => $form->id,
-                    // Money has at most 2 decimals; a typed custom amount may have more.
+                    // Already checked by FormPricing::apply() or InvoicePricing::apply().
                     'total_amount'      => round( (float) ( $_data['smartpay_amount'] ?? 0 ), 2 ),
                     'billing_type'      => $_data['smartpay_form_billing_type'],
                     'is_custom_amount'  => $_data['smartpay_is_custom_amount'] ?? false,
+                    'amount_key'        => $_data['smartpay_amount_key'] ?? '',
+                    'coupon_code'       => $_data['smartpay_coupon_code'] ?? '',
                     ];
 
 				if ($_data['smartpay_form_billing_type'] == \SmartPay\Models\Payment::BILLING_TYPE_SUBSCRIPTION) {

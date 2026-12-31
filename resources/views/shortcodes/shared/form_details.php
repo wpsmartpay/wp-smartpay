@@ -82,7 +82,6 @@
                                             <input type="hidden" name="_form_amount_key"
                                                    value="<?php echo esc_attr($smartpay_amount['key'] ?? ''); ?>">
                                             <input type="radio" name="_form_amount" id="_form_amount_<?php echo
-											esc_attr($smartpay_amount['key']); ?><?php echo
 											esc_attr($smartpay_amount['key']); ?>" class="radio" value="<?php echo
 											esc_attr($smartpay_amount['amount']); ?>" <?php echo 0 === $smartpay_index ? 'checked' : '' ?> />
                                             <span class="plan-details" aria-hidden="true">

@@ -4,6 +4,8 @@ namespace SmartPay\Modules\NativeForm;
 
 defined( 'ABSPATH' ) || exit;
 
+use SmartPay\Modules\Payment\FormPricing;
+
 /**
  * Registers the `smartpay_form` CPT, its REST API, [sp_form] shortcode,
  * Gutenberg sidebar, and payment data fix — ported from the pro plugin.
@@ -45,8 +47,8 @@ class NativeForm {
 	 *
 	 * When a `smartpay-form/pricing` block is present in the form, it is the
 	 * source of truth for pricing. Its options are written to the meta so the
-	 * frontend template default selection and server-side payment validation
-	 * (which trust the stored amounts, not the posted amount) stay correct.
+	 * frontend template's default selection stays correct. Checkout reads the
+	 * block itself (see FormPricing::load()).
 	 *
 	 * @param int      $post_id Saved form post ID.
 	 * @param \WP_Post $post    Saved form post object.
@@ -60,55 +62,19 @@ class NativeForm {
 			return;
 		}
 
-		if ( ! has_block( 'smartpay-form/pricing', $post ) ) {
+		$pricing = FormPricing::pricing_block( (string) $post->post_content );
+		if ( null === $pricing ) {
 			return; // No block — leave sidebar-managed amounts untouched.
 		}
 
-		$blocks  = parse_blocks( $post->post_content );
-		$pricing = $this->find_block( $blocks, 'smartpay-form/pricing' );
-		if ( null === $pricing ) {
-			return;
-		}
-
 		// Options are the parent's child `smartpay-form/pricing-option` blocks.
-		$children = isset( $pricing['innerBlocks'] ) && is_array( $pricing['innerBlocks'] )
-			? $pricing['innerBlocks']
-			: array();
-		$pro      = function_exists( 'smartpay_is_pro_active' ) && smartpay_is_pro_active();
-		$amounts  = array();
+		$pro     = function_exists( 'smartpay_is_pro_active' ) && smartpay_is_pro_active();
+		$amounts = FormPricing::block_tiers( $pricing );
 
-		foreach ( $children as $child ) {
-			if ( ! is_array( $child ) || 'smartpay-form/pricing-option' !== ( $child['blockName'] ?? '' ) ) {
-				continue;
+		foreach ( $amounts as $i => $amount ) {
+			if ( '' === $amount['key'] ) {
+				$amounts[ $i ]['key'] = 'opt-' . wp_generate_password( 9, false, false );
 			}
-			$item = isset( $child['attrs'] ) && is_array( $child['attrs'] ) ? $child['attrs'] : array();
-
-			$billing_type = sanitize_text_field( $item['billing_type'] ?? 'One Time' );
-			// Subscriptions are Pro-only — downgrade defensively without Pro.
-			if ( 'Subscription' === $billing_type && ! $pro ) {
-				$billing_type = 'One Time';
-			}
-
-			$key = sanitize_key( $item['key'] ?? '' );
-			if ( '' === $key ) {
-				$key = 'opt-' . wp_generate_password( 9, false, false );
-			}
-
-			$amount = array(
-				'key'          => $key,
-				'label'        => sanitize_text_field( $item['label'] ?? '' ),
-				'description'  => sanitize_text_field( $item['description'] ?? '' ),
-				'amount'       => max( 0, (float) ( $item['amount'] ?? 0 ) ),
-				'billing_type' => $billing_type,
-			);
-
-			if ( 'Subscription' === $billing_type ) {
-				$amount['billing_period'] = sanitize_text_field( $item['billing_period'] ?? 'month' );
-				$amount['setup_fee']      = max( 0, (float) ( $item['setup_fee'] ?? 0 ) );
-				$amount['billing_cycle']  = sanitize_text_field( (string) ( $item['billing_cycle'] ?? '' ) );
-			}
-
-			$amounts[] = $amount;
 		}
 
 		if ( ! empty( $amounts ) ) {
@@ -236,28 +202,6 @@ class NativeForm {
 		if ( $autosave ) {
 			\wp_delete_post( $autosave->ID, true );
 		}
-	}
-
-	/**
-	 * Recursively locate the first block matching $name within a parsed tree.
-	 *
-	 * @param array  $blocks Parsed blocks (from parse_blocks()).
-	 * @param string $name   Block name to find.
-	 * @return array|null    The matching block array, or null.
-	 */
-	private function find_block( array $blocks, string $name ) {
-		foreach ( $blocks as $block ) {
-			if ( isset( $block['blockName'] ) && $name === $block['blockName'] ) {
-				return $block;
-			}
-			if ( ! empty( $block['innerBlocks'] ) ) {
-				$found = $this->find_block( $block['innerBlocks'], $name );
-				if ( null !== $found ) {
-					return $found;
-				}
-			}
-		}
-		return null;
 	}
 
 	/**
@@ -1673,10 +1617,10 @@ class NativeForm {
 	 * Fix payment data for CPT forms.
 	 *
 	 * The free plugin's Form model queries `wp_smartpay_forms`; CPT forms live in
-	 * `wp_posts`. This filter rebuilds payment data from raw POST before gateway processing.
+	 * `wp_posts`. This filter rebuilds payment data before gateway processing.
 	 *
 	 * @param array $data Prepared payment data (may be broken for CPT forms).
-	 * @param array $raw  Raw sanitized POST data.
+	 * @param array $raw  Posted data, with prices already checked by FormPricing::apply().
 	 * @return array
 	 */
 	public function fix_cpt_form_payment_data( array $data, array $raw ): array {
@@ -1705,6 +1649,8 @@ class NativeForm {
 				$raw['smartpay_is_custom_amount'] ?? false,
 				FILTER_VALIDATE_BOOLEAN
 			),
+			'amount_key'       => $raw['smartpay_amount_key'] ?? '',
+			'coupon_code'      => $raw['smartpay_coupon_code'] ?? '',
 		);
 		$data['amount']       = $amount;
 
