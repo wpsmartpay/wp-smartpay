@@ -169,8 +169,6 @@ Parameters:
 
 The invoice page must print `<input type="hidden" name="smartpay_invoice_token">` inside the form's `.smartpay-payment` wrapper; checkout posts it. The posted amount must equal the invoice amount. A token that no callback recognises is rejected.
 
-Read the token only from the filter's data, never from `$_POST`. Checkout removes a `smartpay_invoice_token` posted outside `data`. Before marking an invoice paid, check that the payment covers its amount.
-
 ```php
 add_filter('smartpay_checkout_invoice', function( $invoice, $token, $posted ) {
     if ( '' === $token ) {
