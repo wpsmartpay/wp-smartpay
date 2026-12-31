@@ -30,7 +30,8 @@ class Common
             return;
         }
 
-        wp_register_style('smartpay-app', SMARTPAY_PLUGIN_ASSETS . '/css/app.css', '', SMARTPAY_VERSION);
+        // Versioned by file time: checkout rejects what an outdated cached script posts.
+        wp_register_style('smartpay-app', SMARTPAY_PLUGIN_ASSETS . '/css/app.css', '', filemtime( SMARTPAY_DIR . 'public/css/app.css' ) ?: SMARTPAY_VERSION);
         wp_enqueue_style('smartpay-app');
 
         wp_register_script('smartpay-bootstrap', SMARTPAY_PLUGIN_ASSETS . '/js/bootstrap.js', ['jquery'], SMARTPAY_VERSION, ['in_footer' => true, 'strategy' => 'defer']);
@@ -39,7 +40,7 @@ class Common
         // window.wp.i18n). Without wp-i18n, `wp` is undefined and the bundle
         // throws at eval — silently killing every handler bound after that point
         // (e.g. the coupon toggle/apply). Declaring it as a dependency loads it.
-        wp_register_script('smartpay-app', SMARTPAY_PLUGIN_ASSETS . '/js/app.js', ['jquery', 'smartpay-bootstrap', 'wp-i18n'], SMARTPAY_VERSION, ['in_footer' => true, 'strategy' => 'defer']);
+        wp_register_script('smartpay-app', SMARTPAY_PLUGIN_ASSETS . '/js/app.js', ['jquery', 'smartpay-bootstrap', 'wp-i18n'], filemtime( SMARTPAY_DIR . 'public/js/app.js' ) ?: SMARTPAY_VERSION, ['in_footer' => true, 'strategy' => 'defer']);
         wp_enqueue_script('smartpay-app');
         wp_localize_script(
             'smartpay-app',
